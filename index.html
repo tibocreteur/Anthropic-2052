@@ -158,6 +158,8 @@ aside section:has(.cs.open),dialog .cs.open{z-index:40}
 .meter i{position:absolute;top:0;width:12px;height:30px;margin-left:-6px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 30'%3E%3Cpath d='M1 0h10L6 8z' fill='%23ff4f00'/%3E%3Crect x='5.3' y='10' width='1.4' height='20' fill='%23ff4f00'/%3E%3C/svg%3E") center/contain no-repeat;transition:left .15s}
 .meter b{position:absolute;bottom:-14px;font-weight:400;font-size:11px;color:#8d8e93}.meter b:last-child{right:0}
 .wbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.blurline{display:flex;justify-content:space-between;align-items:baseline;margin:20px 4px 8px;font-size:13px;color:var(--mute)}.blurline output{color:var(--ink);font-variant-numeric:tabular-nums}
+.keyhint{margin:10px 4px 0;font-size:11.5px;color:var(--mute)}
 /* panneau logo + zoom en verre */
 .logopop{background:linear-gradient(160deg,rgba(40,40,44,.72),rgba(20,20,22,.62));border:1px solid var(--edge);border-radius:20px;backdrop-filter:blur(26px) saturate(1.3);-webkit-backdrop-filter:blur(26px) saturate(1.3);top:14px;left:14px;width:248px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
 .lpHead{min-height:42px;padding:0 16px}.lpHead span{font-size:15px}.lpHead b{color:var(--acc)}
@@ -361,7 +363,7 @@ header h1{flex:0 0 auto}
 <section id="cellBox">
 <h2>Flou <i>+ blanc</i></h2>
 <p class="sel" id="selInfo">Aucune case sélectionnée : clique sur l'image.</p>
-<div id="cellCtl"><div class="hero"><output id="wO">0 %</output></div><div class="meter"><i id="wTri" style="left:0%"></i><b>Net</b><b>Blanc</b></div><div class="wbtns" style="margin-top:22px"><button id="wDown" aria-label="Moins de blanc">−</button><button id="wUp" aria-label="Plus de blanc">+</button></div></div>
+<div id="cellCtl"><div class="hero"><output id="wO">0 %</output></div><div class="meter"><i id="wTri" style="left:0%"></i><b>Net</b><b>Blanc</b></div><div class="wbtns" style="margin-top:22px"><button id="wDown" aria-label="Moins de blanc">− Blanc</button><button id="wUp" aria-label="Plus de blanc">+ Blanc</button></div><div class="blurline"><span>Flou</span><output id="bO">0 %</output></div><div class="wbtns"><button id="bDown" aria-label="Moins de flou">− Flou</button><button id="bUp" aria-label="Plus de flou">+ Flou</button></div><p class="keyhint">Flèches : blanc · Maj + flèches : flou</p></div>
 <div class="btns"><button id="undo">Annuler</button><button id="clearAll">Vider toutes les cases</button></div>
 </section>
 <section id="layerSec">
@@ -408,6 +410,7 @@ const S={zoom:100,px:50,py:50,ratio:'0.8',cols:5,square:true,rows:6,tw:100};
 const FIX={top:46,tc:'#ffffff',noise:20,seed:7,white:12};/* rendu fixe, identique pour toute la série */
 Object.assign(S,FIX);
 const WREAL=.5;/* l'échelle du blanc : 100 % affiché = 50 % réel */
+const BSTEP=10,BMAX=200;/* intensité du flou par case : 100 % = le flou de référence, jusqu'à 200 % */
 const TW=1.5/1200,BLUR=14/1200,GRAIN=1/1200;/* valeurs du PSD, en fraction de la largeur */
 let cells={};let sel=new Set();let hist=[];let img=null;
 
@@ -472,15 +475,16 @@ function lineMask(W,H){const k=W+'x'+H+'|'+S.seed;if(maskK===k)return maskC;cons
  mg.drawImage(t,-W*.1,-H*.1,W*1.2,H*1.2);const mb=gblur(m,W*.05);mg.clearRect(0,0,W,H);mg.drawImage(mb,0,0);
  maskC=m;maskK=k;return m;}
 function cellOp(v){return v.o!=null?v.o:(v.b?100:0);}
-let cache={key:'',base:null,blur:null};
+let cache={key:'',base:null,lv:null};
 function render(W,preview){if(!img||!img.complete)return null;const D=dims(W),H=D.H;const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
  const cw=W/D.C,ch=H/D.R;
  const bkey=[W,H,S.zoom,S.px,S.py,img.src.length,lySig()].join('|');
- let base,bl;if(preview&&cache.key===bkey){base=cache.base;bl=cache.blur;}else{base=document.createElement('canvas');base.width=W;base.height=H;drawCover(base.getContext('2d'),W,H);drawLayers(base.getContext('2d'),W,H,'under');
-  bl=blurred(base,W,H,W*BLUR);if(preview)cache={key:bkey,base,blur:bl};}
+ let base,lv;if(preview&&cache.key===bkey){base=cache.base;lv=cache.lv;}else{base=document.createElement('canvas');base.width=W;base.height=H;drawCover(base.getContext('2d'),W,H);drawLayers(base.getContext('2d'),W,H,'under');
+  lv={};if(preview)cache={key:bkey,base,lv};}
+ const blAt=o=>{const q=Math.max(BSTEP,Math.round(o/BSTEP)*BSTEP);return lv[q]||(lv[q]=blurred(base,W,H,W*BLUR*q/100));};/* flou calculé par palier d'intensité, à la demande */
  g.drawImage(base,0,0);
  for(const k in cells){const [ci,ri]=k.split(',').map(Number);if(ci>=D.C||ri>=D.R)continue;const v=cells[k];const x=Math.round(ci*cw),y=Math.round(ri*ch),w=Math.round((ci+1)*cw)-x,h=Math.round((ri+1)*ch)-y;
-  const op=cellOp(v);if(op>0){g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.globalAlpha=op/100;g.drawImage(bl,0,0);g.restore();}
+  const op=cellOp(v);if(op>0){g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.drawImage(blAt(op),0,0);g.restore();}
   if(v.w>0){g.fillStyle=`rgba(255,255,255,${v.w*WREAL/100})`;g.fillRect(x,y,w,h);}}
  if(S.noise>0){const t=grain(W*GRAIN);const pat=g.createPattern(t,'repeat');
   for(const k in cells){const [ci,ri]=k.split(',').map(Number);const v=cells[k];if(ci>=D.C||ri>=D.R)continue;const f=(v.w||0)*WREAL/100;if(f<=0)continue;/* grain seulement sur les cases voilées de blanc */
@@ -510,11 +514,13 @@ const stOf=v=>!v?0:1;const WSTEP=5,WMAX=100;
 function syncCell(){if(typeof logoUI==='function')logoUI();const n=sel.size;$('cellCtl').classList.toggle('off',!n);
  const states=new Set([...sel].map(k=>stOf(cells[k])));
  if(!n){$('selInfo').textContent="Aucune case sélectionnée : clique sur l'image.";return;}
- const v0=cells[[...sel][0]];$('wO').textContent=(v0?v0.w:0)+' %';
+ const v0=cells[[...sel][0]];$('wO').textContent=(v0?v0.w:0)+' %';$('bO').textContent=(v0?cellOp(v0):0)+' %';
  const [c,r]=[...sel][0].split(',').map(Number);$('selInfo').textContent=n>1?n+' cases sélectionnées':`Colonne ${c+1}, rangée ${r+1}`;}
 function setState(st){if(!sel.size)return;snap();sel.forEach(k=>{if(st===0)delete cells[k];else cells[k]={o:100,w:0};});syncCell();req();save();}
-function addWhite(d){if(!sel.size)return;snap();const base=(cells[[...sel][0]]||{w:0}).w;const w=Math.max(0,Math.min(WMAX,base+d));sel.forEach(k=>{if(w<=0)delete cells[k];else cells[k]={o:100,w};});syncCell();req();save();}
-$('wUp').onclick=()=>addWhite(WSTEP);$('wDown').onclick=()=>addWhite(-WSTEP);
+function addWhite(d){if(!sel.size)return;snap();const base=(cells[[...sel][0]]||{w:0}).w;const w=Math.max(0,Math.min(WMAX,base+d));sel.forEach(k=>{const o=cells[k]?cellOp(cells[k]):100;if(w<=0&&o<=0)delete cells[k];else cells[k]={o,w};});syncCell();req();save();}
+/* le flou se règle séparément du blanc : chaque case garde ses deux valeurs */
+function addBlur(d){if(!sel.size)return;snap();const f=cells[[...sel][0]];const o=Math.max(0,Math.min(BMAX,(f?cellOp(f):0)+d));sel.forEach(k=>{const w=cells[k]?cells[k].w||0:0;if(o<=0&&w<=0)delete cells[k];else cells[k]={o,w};});syncCell();req();save();}
+$('bUp').onclick=()=>addBlur(BSTEP);$('bDown').onclick=()=>addBlur(-BSTEP);$('wUp').onclick=()=>addWhite(WSTEP);$('wDown').onclick=()=>addWhite(-WSTEP);
 function hit(e){if(!last)return null;const b=cv.getBoundingClientRect();const x=(e.clientX-b.left)/b.width,y=(e.clientY-b.top)/b.height;if(x<0||y<0||x>=1||y>=1)return null;return Math.floor(x*last.D.C)+','+Math.floor(y*last.D.R);}
 /* navigation façon Adobe : pincement = zoom sous le curseur, deux doigts = déplacement, Espace+glisser = main, Cmd +/−/0 */
 let VZ=1,PX=0,PY=0,hiT=0;const stg=$('stage');const ZMIN=.5,ZMAX=4;
@@ -557,7 +563,7 @@ stg.addEventListener('pointerup',e=>{if(lyDrag){lyUp();return;}if(!pd)return;con
 stg.addEventListener('pointercancel',()=>{pd=null;if(lyDrag)lyUp();stg.classList.remove('panning');});
 addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea'))return;
   else if(/^Arrow/.test(e.key)&&logoActive()){e.preventDefault();const m={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];moveLogo(m[0],m[1]);}
-  else if(/^Arrow/.test(e.key)&&sel.size){e.preventDefault();addWhite((e.key==='ArrowRight'||e.key==='ArrowUp')?WSTEP:-WSTEP);}
+  else if(/^Arrow/.test(e.key)&&sel.size){e.preventDefault();const up=(e.key==='ArrowRight'||e.key==='ArrowUp');if(e.shiftKey)addBlur(up?BSTEP:-BSTEP);else addWhite(up?WSTEP:-WSTEP);}
  else if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();setState(0);}else if(e.key==='Escape'){sel.clear();syncCell();setPop(false);req();}});
 $('clearAll').onclick=()=>{snap();cells={};syncCell();req();save();};
 $('undo').onclick=()=>{if(!hist.length)return;{const h=JSON.parse(hist.pop());cells=h.cells||h;if(h.LG)LG=h.LG;if(h.LY){LY=h.LY;lyChanged();}}logoUI();syncCell();req();save();};
@@ -830,7 +836,7 @@ $('lgMap').addEventListener('pointerleave',()=>{lgHov=null;lgMapDraw();});
 $('lgMap').addEventListener('click',e=>{if(!last||!LG.on)return;const [ci,ri]=lgCell(e),z=curSpan();if(!z)return;snap();if(lyPick){lyPick=null;lyUI();}const n=z.c1-z.c0+1;z.c0=ci-Math.floor((n-1)/2);z.c1=z.c0+n-1;z.r0=z.r1=ri;setSpan(z);logoPicked=true;req();});
 {const h=$('logoSec').querySelector('.sec-h');h&&h.addEventListener('click',()=>setTimeout(req));}
 function save(){try{localStorage.setItem('grille-floue-v5',JSON.stringify({S,cells,LG}));}catch(e){}}
-function restore(){try{const d=JSON.parse(localStorage.getItem('grille-floue-v5')||'null');if(d){for(const k in S)if(d.S&&k in d.S&&!(k in FIX))S[k]=d.S[k];if(d.LG&&typeof d.LG.on==='boolean')LG=Object.assign(LG,d.LG);cells={};for(const k in (d.cells||{})){const v=d.cells[k];if(cellOp(v)>0||v.w>0)cells[k]={o:100,w:Math.max(WSTEP,Math.min(WMAX,Math.round((v.w||0)/WSTEP)*WSTEP))};}return true;}}catch(e){}return false;}
+function restore(){try{const d=JSON.parse(localStorage.getItem('grille-floue-v5')||'null');if(d){for(const k in S)if(d.S&&k in d.S&&!(k in FIX))S[k]=d.S[k];if(d.LG&&typeof d.LG.on==='boolean')LG=Object.assign(LG,d.LG);cells={};for(const k in (d.cells||{})){const v=d.cells[k];if(cellOp(v)>0||v.w>0)cells[k]={o:Math.max(0,Math.min(BMAX,Math.round(cellOp(v)/BSTEP)*BSTEP)),w:Math.max(0,Math.min(WMAX,Math.round((v.w||0)/WSTEP)*WSTEP))};}return true;}}catch(e){}return false;}
 try{logos=JSON.parse(localStorage.getItem('grille-floue-logos')||'[]');}catch(e){logos=[];}
 if(!restore())cells={};/* page blanche : aucune case floutée au départ */
 for(const id in fmt){$(id).value=S[id];$(id+'O').textContent=fmt[id](S[id]);}
